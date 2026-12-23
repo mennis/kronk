@@ -49,16 +49,13 @@ func (a *app) responses(ctx context.Context, r *http.Request) web.Encoder {
 		return errs.Errorf(errs.InvalidArgument, "model name must be a string")
 	}
 
-	krn, err := a.pool.Kronk.AquireModel(ctx, modelID)
+	err := a.pool.Kronk.Use(ctx, modelID, func(krn *kronk.Kronk) error {
+		a.log.Info(ctx, "response", "REQUEST-INPUT", req.String())
+
+		_, err := krn.ResponseStreamingHTTP(ctx, web.GetWriter(ctx), model.MapToModelD(req))
+		return err
+	})
 	if err != nil {
-		return errs.FromSDK(err)
-	}
-
-	a.log.Info(ctx, "response", "REQUEST-INPUT", req.String())
-
-	d := model.MapToModelD(req)
-
-	if _, err := krn.ResponseStreamingHTTP(ctx, web.GetWriter(ctx), d); err != nil {
 		if errors.Is(err, kronk.ErrResponseCommitted) {
 			return web.NewNoResponseError(errs.FromSDK(err))
 		}

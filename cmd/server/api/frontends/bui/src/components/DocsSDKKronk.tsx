@@ -458,6 +458,14 @@ export default function DocsSDKKronk() {
               <p className="doc-description">ModelInfo returns the model information.</p>
             </div>
 
+            <div className="doc-section" id="method-kronk-ready">
+              <h4>Kronk.Ready</h4>
+              <pre className="code-block">
+                <code>func (krn *Kronk) Ready() bool</code>
+              </pre>
+              <p className="doc-description">Ready reports whether the model can accept requests. It returns false once unloading starts or the model's engine has stopped after a fatal error, so a pool can replace the handle.</p>
+            </div>
+
             <div className="doc-section" id="method-kronk-rerank">
               <h4>Kronk.Rerank</h4>
               <pre className="code-block">
@@ -591,6 +599,14 @@ export default function DocsSDKKronk() {
               <p className="doc-description">ErrResponseCommitted indicates that an HTTP streaming response was already committed before the operation failed.</p>
             </div>
 
+            <div className="doc-section" id="var-errunloaded">
+              <h4>ErrUnloaded</h4>
+              <pre className="code-block">
+                <code>{`var ErrUnloaded = errors.New("kronk has been unloaded")`}</code>
+              </pre>
+              <p className="doc-description">ErrUnloaded indicates that the model was unloaded before the request was admitted. The request had no effect, so it is safe to acquire the model again and retry.</p>
+            </div>
+
             <div className="doc-section" id="var-fmtlogger">
               <h4>FmtLogger</h4>
               <pre className="code-block">
@@ -656,6 +672,7 @@ export default function DocsSDKKronk() {
                 <li><a href="#method-kronk-modelconfig">Kronk.ModelConfig</a></li>
                 <li><a href="#method-kronk-modelid">Kronk.ModelID</a></li>
                 <li><a href="#method-kronk-modelinfo">Kronk.ModelInfo</a></li>
+                <li><a href="#method-kronk-ready">Kronk.Ready</a></li>
                 <li><a href="#method-kronk-rerank">Kronk.Rerank</a></li>
                 <li><a href="#method-kronk-rerankhttp">Kronk.RerankHTTP</a></li>
                 <li><a href="#method-kronk-response">Kronk.Response</a></li>
@@ -681,6 +698,7 @@ export default function DocsSDKKronk() {
                 <li><a href="#var-discardlogger">DiscardLogger</a></li>
                 <li><a href="#var-erradmissiontimeout">ErrAdmissionTimeout</a></li>
                 <li><a href="#var-errresponsecommitted">ErrResponseCommitted</a></li>
+                <li><a href="#var-errunloaded">ErrUnloaded</a></li>
                 <li><a href="#var-fmtlogger">FmtLogger</a></li>
               </ul>
             </div>

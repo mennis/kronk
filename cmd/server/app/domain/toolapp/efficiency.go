@@ -10,6 +10,7 @@ import (
 
 	"github.com/ardanlabs/kronk/cmd/server/app/sdk/errs"
 	"github.com/ardanlabs/kronk/cmd/server/foundation/web"
+	"github.com/ardanlabs/kronk/sdk/kronk"
 	"github.com/ardanlabs/kronk/sdk/kronk/model"
 )
 
@@ -104,44 +105,43 @@ func (a *app) runEfficiency(ctx context.Context, r *http.Request) web.Encoder {
 	imc := false
 	cfg.PtrIncrementalCache = &imc
 
-	// Acquire a dedicated instance with a stable per-model key so switching the
-	// prompt and re-running reuses the loaded model rather than reloading it.
-	krn, err := a.pool.Kronk.AquireCustom(ctx, req.Model+"/custom/efficiency", cfg)
-	if err != nil {
-		return errs.FromSDK(err)
-	}
-
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-	defer cancel()
-
-	// Warm-up: a tiny throwaway inference that warms kernels after the model is
-	// loaded. This is NOT timed, so the measured run reflects steady-state
-	// throughput rather than first-inference cost.
-	warmup := model.D{
-		"messages": []model.D{
-			model.TextMessage(model.RoleUser, "hi"),
-		},
-		"max_tokens":      1,
-		"enable_thinking": false,
-	}
-	if _, err := krn.Chat(ctx, warmup); err != nil {
-		return errs.FromSDK(fmt.Errorf("warm-up failed: %w", err))
-	}
-
-	messages := []model.D{
-		model.TextMessage(model.RoleUser, req.Prompt),
-	}
-
 	d := model.D{
-		"messages":        messages,
+		"messages": []model.D{
+			model.TextMessage(model.RoleUser, req.Prompt),
+		},
 		"max_tokens":      maxTokens,
 		"enable_thinking": false,
 	}
 
-	// Time only the real prompt.
-	start := time.Now()
-	resp, err := krn.Chat(ctx, d)
-	wallclock := time.Since(start)
+	// Use a dedicated instance with a stable per-model key so switching the
+	// prompt and re-running reuses the loaded model rather than reloading it.
+	var resp model.ChatResponse
+	var wallclock time.Duration
+	err = a.pool.Kronk.UseCustom(ctx, req.Model+"/custom/efficiency", cfg, func(krn *kronk.Kronk) error {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
+
+		// Warm-up: a tiny throwaway inference that warms kernels after the model is
+		// loaded. This is NOT timed, so the measured run reflects steady-state
+		// throughput rather than first-inference cost.
+		warmup := model.D{
+			"messages": []model.D{
+				model.TextMessage(model.RoleUser, "hi"),
+			},
+			"max_tokens":      1,
+			"enable_thinking": false,
+		}
+		if _, err := krn.Chat(ctx, warmup); err != nil {
+			return fmt.Errorf("warm-up failed: %w", err)
+		}
+
+		// Time only the real prompt.
+		start := time.Now()
+		var err error
+		resp, err = krn.Chat(ctx, d)
+		wallclock = time.Since(start)
+		return err
+	})
 	if err != nil {
 		return errs.FromSDK(err)
 	}

@@ -355,6 +355,22 @@ export default function DocsSDKPool() {
               </pre>
               <p className="doc-description">Shutdown releases all apis from the pool and performs a proper unloading.</p>
             </div>
+
+            <div className="doc-section" id="method-pool-use">
+              <h4>Pool.Use</h4>
+              <pre className="code-block">
+                <code>func (p *Pool) Use(ctx context.Context, modelID string, use func(*kronk.Kronk) error) error</code>
+              </pre>
+              <p className="doc-description">Use acquires the model and passes it to use, acquiring it again if the pool unloaded it before use's first request was admitted. Prefer it to a separate acquisition. use can run more than once, so build mutable input inside it.</p>
+            </div>
+
+            <div className="doc-section" id="method-pool-usecustom">
+              <h4>Pool.UseCustom</h4>
+              <pre className="code-block">
+                <code>func (p *Pool) UseCustom(ctx context.Context, key string, cfg model.Config, use func(*kronk.Kronk) error) error</code>
+              </pre>
+              <p className="doc-description">UseCustom is Use for a model with a pre-built config. See AquireCustom.</p>
+            </div>
           </div>
 
           <div className="card" id="constants">
@@ -380,6 +396,14 @@ export default function DocsSDKPool() {
 
           <div className="card" id="variables">
             <h3>Variables</h3>
+
+            <div className="doc-section" id="var-errmodelinuse">
+              <h4>ErrModelInUse</h4>
+              <pre className="code-block">
+                <code>{`var ErrModelInUse = engine.ErrModelInUse`}</code>
+              </pre>
+              <p className="doc-description">ErrModelInUse is returned when a model cannot be invalidated because requests are using it. It aliases the core sentinel.</p>
+            </div>
 
             <div className="doc-section" id="var-errnocapacity">
               <h4>ErrNoCapacity</h4>
@@ -446,6 +470,8 @@ export default function DocsSDKPool() {
                 <li><a href="#method-pool-resolvedmodelconfig">Pool.ResolvedModelConfig</a></li>
                 <li><a href="#method-pool-resourcemanager">Pool.ResourceManager</a></li>
                 <li><a href="#method-pool-shutdown">Pool.Shutdown</a></li>
+                <li><a href="#method-pool-use">Pool.Use</a></li>
+                <li><a href="#method-pool-usecustom">Pool.UseCustom</a></li>
               </ul>
             </div>
             <div className="doc-index-section">
@@ -457,6 +483,7 @@ export default function DocsSDKPool() {
             <div className="doc-index-section">
               <a href="#variables" className="doc-index-header">Variables</a>
               <ul>
+                <li><a href="#var-errmodelinuse">ErrModelInUse</a></li>
                 <li><a href="#var-errnocapacity">ErrNoCapacity</a></li>
                 <li><a href="#var-errserverbusy">ErrServerBusy</a></li>
               </ul>

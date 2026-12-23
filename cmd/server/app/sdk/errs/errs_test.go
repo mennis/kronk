@@ -11,6 +11,7 @@ import (
 
 	"github.com/ardanlabs/bucky/pkg/audio"
 	"github.com/ardanlabs/kronk/cmd/server/foundation/web"
+	"github.com/ardanlabs/kronk/sdk/bucky"
 	"github.com/ardanlabs/kronk/sdk/kronk"
 	"github.com/ardanlabs/kronk/sdk/kronk/hf"
 	"github.com/ardanlabs/kronk/sdk/kronk/model"
@@ -51,6 +52,11 @@ func TestFromSDK(t *testing.T) {
 		{name: "bucky model not found", err: buckymodels.ErrModelNotFound, code: NotFound},
 		{name: "malina model not found", err: malinamodels.ErrModelNotFound, code: NotFound},
 		{name: "server busy", err: kronkpool.ErrServerBusy, code: Unavailable},
+		{name: "model in use", err: kronkpool.ErrModelInUse, code: FailedPrecondition},
+		{name: "model in use after unload deadline", err: errors.Join(kronkpool.ErrModelInUse, context.DeadlineExceeded), code: FailedPrecondition},
+		{name: "kronk unloaded", err: kronk.ErrUnloaded, code: Unavailable},
+		{name: "bucky unloaded", err: bucky.ErrUnloaded, code: Unavailable},
+		{name: "malina unloaded", err: malina.ErrUnloaded, code: Unavailable},
 		{name: "pool no capacity", err: kronkpool.ErrNoCapacity, code: ResourceExhausted},
 		{name: "resource manager no capacity", err: resman.ErrNoCapacity, code: ResourceExhausted},
 		{name: "hugging face not found", err: hf.ErrNotFound, code: NotFound},

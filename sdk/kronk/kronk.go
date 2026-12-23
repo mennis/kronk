@@ -30,6 +30,7 @@ type Kronk struct {
 	activeStreams atomic.Int32
 	shutdown      sync.Mutex
 	state         shutdownState // Guarded by shutdown.
+	draining      chan struct{} // Guarded by shutdown. Closed when Unload stops waiting for streams; nil otherwise.
 	modelInfo     model.ModelInfo
 }
 
@@ -178,6 +179,16 @@ func (krn *Kronk) ActiveStreams() int {
 	return int(krn.activeStreams.Load())
 }
 
+// Ready reports whether the model can accept requests. It returns false once
+// unloading starts or the model's engine has stopped after a fatal error, so
+// a pool can replace the handle.
+func (krn *Kronk) Ready() bool {
+	krn.shutdown.Lock()
+	defer krn.shutdown.Unlock()
+
+	return krn.state == modelReady && krn.model.Ready()
+}
+
 // IMCSessions returns the current state of the model's allocated IMC cache
 // entries. An unloaded model has no sessions.
 func (krn *Kronk) IMCSessions() []model.IMCSessionDetail {
@@ -233,28 +244,7 @@ func (krn *Kronk) unload(ctx context.Context, unloadModel func(context.Context) 
 
 	// -------------------------------------------------------------------------
 
-	err := func() error {
-		krn.shutdown.Lock()
-		defer krn.shutdown.Unlock()
-
-		if krn.state == modelUnloading || krn.state == modelUnloaded {
-			return fmt.Errorf("unload: already unloaded")
-		}
-
-		for krn.activeStreams.Load() > 0 {
-			select {
-			case <-ctx.Done():
-				return fmt.Errorf("unload: cannot unload, too many active-streams[%d]: %w", krn.activeStreams.Load(), ctx.Err())
-
-			case <-time.After(100 * time.Millisecond):
-			}
-		}
-
-		krn.state = modelUnloading
-		return nil
-	}()
-
-	if err != nil {
+	if err := krn.drain(ctx); err != nil {
 		return err
 	}
 
@@ -262,7 +252,7 @@ func (krn *Kronk) unload(ctx context.Context, unloadModel func(context.Context) 
 
 	// The engine may have stopped accepting work even if cleanup times out.
 	// Allow another cleanup attempt without reopening admission.
-	err = unloadModel(ctx)
+	err := unloadModel(ctx)
 
 	krn.shutdown.Lock()
 	defer krn.shutdown.Unlock()
@@ -273,5 +263,62 @@ func (krn *Kronk) unload(ctx context.Context, unloadModel func(context.Context) 
 	}
 
 	krn.state = modelUnloaded
+	return nil
+}
+
+// drain holds back new requests until the active ones finish, then marks the
+// model as unloading. If ctx ends first, the held requests proceed.
+func (krn *Kronk) drain(ctx context.Context) error {
+	for {
+		krn.shutdown.Lock()
+
+		if krn.state == modelUnloading || krn.state == modelUnloaded {
+			krn.shutdown.Unlock()
+			return fmt.Errorf("unload: already unloaded")
+		}
+
+		other := krn.draining
+		if other == nil {
+			break
+		}
+		krn.shutdown.Unlock()
+
+		select {
+		case <-other:
+		case <-ctx.Done():
+			return fmt.Errorf("unload: waiting for another unload: %w", ctx.Err())
+		}
+	}
+
+	draining := make(chan struct{})
+	krn.draining = draining
+	krn.shutdown.Unlock()
+
+	// Never hold the lock while waiting: requests need it to reach a wait
+	// their own contexts can end.
+	err := krn.waitForStreams(ctx)
+
+	krn.shutdown.Lock()
+	defer krn.shutdown.Unlock()
+
+	if err == nil {
+		krn.state = modelUnloading
+	}
+	krn.draining = nil
+	close(draining)
+
+	return err
+}
+
+func (krn *Kronk) waitForStreams(ctx context.Context) error {
+	for krn.activeStreams.Load() > 0 {
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("unload: cannot unload, too many active-streams[%d]: %w", krn.activeStreams.Load(), ctx.Err())
+
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+
 	return nil
 }

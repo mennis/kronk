@@ -36,6 +36,10 @@ import (
 // the core sentinel so errors.Is works across both packages.
 var ErrServerBusy = engine.ErrServerBusy
 
+// ErrModelInUse is returned when a model cannot be invalidated because
+// requests are using it. It aliases the core sentinel.
+var ErrModelInUse = engine.ErrModelInUse
+
 // ErrNoCapacity is returned when a request's memory footprint can never
 // fit in the configured budget on this hardware, even on an empty pool
 // (e.g. an over-spec'd context window). It is the pool's public
@@ -215,6 +219,20 @@ func (p *Pool) AquireModel(ctx context.Context, modelID string) (*kronk.Kronk, e
 		Key:     id.String(),
 	})
 	return krn, translateCapacityError(err)
+}
+
+// Use acquires the model and passes it to use, acquiring it again if the pool
+// unloaded it before use's first request was admitted. Prefer it to a separate
+// acquisition. use can run more than once, so build mutable input inside it.
+func (p *Pool) Use(ctx context.Context, modelID string, use func(*kronk.Kronk) error) error {
+	acquire := func() (*kronk.Kronk, error) { return p.AquireModel(ctx, modelID) }
+	return engine.Use(kronk.ErrUnloaded, acquire, use)
+}
+
+// UseCustom is Use for a model with a pre-built config. See AquireCustom.
+func (p *Pool) UseCustom(ctx context.Context, key string, cfg model.Config, use func(*kronk.Kronk) error) error {
+	acquire := func() (*kronk.Kronk, error) { return p.AquireCustom(ctx, key, cfg) }
+	return engine.Use(kronk.ErrUnloaded, acquire, use)
 }
 
 // AquireCustom will provide a kronk API for a model using a pre-built config.

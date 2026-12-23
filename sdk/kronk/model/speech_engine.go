@@ -325,6 +325,13 @@ func (e *speechEngine) step(slot *speechSlot) (SpeechResponse, bool, bool, error
 	return response, done, fatal, err
 }
 
+func (e *speechEngine) ready() bool {
+	e.submitMu.Lock()
+	defer e.submitMu.Unlock()
+
+	return e.accepting
+}
+
 func (e *speechEngine) shutdown(err error) {
 	e.submitMu.Lock()
 	defer e.submitMu.Unlock()

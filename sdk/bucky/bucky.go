@@ -2,6 +2,7 @@ package bucky
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -18,6 +19,11 @@ const Version = kronk.Version
 // permit within the configured admission timeout.
 var ErrAdmissionTimeout = kronk.ErrAdmissionTimeout
 
+// ErrUnloaded indicates that the model was unloaded before the request was
+// admitted. The request had no effect, so it is safe to acquire the model
+// again and retry.
+var ErrUnloaded = errors.New("whisper has been unloaded")
+
 // =============================================================================
 
 // Bucky provides a concurrently safe API for using whisper.cpp. Each Bucky
@@ -31,6 +37,7 @@ type Bucky struct {
 	activeStreams atomic.Int32
 	shutdown      sync.Mutex
 	shutdownFlag  bool
+	draining      chan struct{} // Guarded by shutdown. Closed when Unload stops waiting for streams; nil otherwise.
 	modelInfo     model.ModelInfo
 }
 
@@ -106,28 +113,7 @@ func (b *Bucky) Unload(ctx context.Context) error {
 
 	// -------------------------------------------------------------------------
 
-	err := func() error {
-		b.shutdown.Lock()
-		defer b.shutdown.Unlock()
-
-		if b.shutdownFlag {
-			return fmt.Errorf("unload: already unloaded")
-		}
-
-		for b.activeStreams.Load() > 0 {
-			select {
-			case <-ctx.Done():
-				return fmt.Errorf("unload: cannot unload, too many active-streams[%d]: %w", b.activeStreams.Load(), ctx.Err())
-
-			case <-time.After(100 * time.Millisecond):
-			}
-		}
-
-		b.shutdownFlag = true
-		return nil
-	}()
-
-	if err != nil {
+	if err := b.drain(ctx); err != nil {
 		return err
 	}
 
@@ -135,6 +121,61 @@ func (b *Bucky) Unload(ctx context.Context) error {
 
 	if err := b.model.Unload(ctx); err != nil {
 		return fmt.Errorf("unload: failed to unload model, model-id[%s]: %w", b.model.ModelInfo().ID, err)
+	}
+
+	return nil
+}
+
+// drain holds back new requests until the active ones finish, then marks the
+// model as unloaded. If ctx ends first, the held requests proceed.
+func (b *Bucky) drain(ctx context.Context) error {
+	for {
+		b.shutdown.Lock()
+
+		if b.shutdownFlag {
+			b.shutdown.Unlock()
+			return fmt.Errorf("unload: already unloaded")
+		}
+
+		other := b.draining
+		if other == nil {
+			break
+		}
+		b.shutdown.Unlock()
+
+		select {
+		case <-other:
+		case <-ctx.Done():
+			return fmt.Errorf("unload: waiting for another unload: %w", ctx.Err())
+		}
+	}
+
+	draining := make(chan struct{})
+	b.draining = draining
+	b.shutdown.Unlock()
+
+	// Never hold the lock while waiting: requests need it to reach a wait
+	// their own contexts can end.
+	err := b.waitForStreams(ctx)
+
+	b.shutdown.Lock()
+	defer b.shutdown.Unlock()
+
+	b.shutdownFlag = err == nil
+	b.draining = nil
+	close(draining)
+
+	return err
+}
+
+func (b *Bucky) waitForStreams(ctx context.Context) error {
+	for b.activeStreams.Load() > 0 {
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("unload: cannot unload, too many active-streams[%d]: %w", b.activeStreams.Load(), ctx.Err())
+
+		case <-time.After(100 * time.Millisecond):
+		}
 	}
 
 	return nil

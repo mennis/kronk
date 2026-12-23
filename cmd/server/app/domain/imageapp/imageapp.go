@@ -20,6 +20,7 @@ import (
 	"github.com/ardanlabs/kronk/cmd/server/app/sdk/malinaprogress"
 	"github.com/ardanlabs/kronk/cmd/server/foundation/logger"
 	"github.com/ardanlabs/kronk/cmd/server/foundation/web"
+	"github.com/ardanlabs/kronk/sdk/malina"
 	"github.com/ardanlabs/kronk/sdk/malina/model"
 	"github.com/ardanlabs/kronk/sdk/pool"
 	malinamodels "github.com/ardanlabs/kronk/sdk/tools/malina/models"
@@ -177,21 +178,12 @@ func (a *app) edits(ctx context.Context, r *http.Request) web.Encoder {
 }
 
 func (a *app) generate(ctx context.Context, modelID string, params model.GenerateParams, operation string, stream bool) web.Encoder {
-	handle, err := a.pool.Malina.AcquireModel(ctx, modelID)
-	if err != nil {
-		return errs.FromSDK(err)
-	}
-
-	a.log.Info(ctx, "image-generation", "operation", operation, "model", modelID, "width", params.Width, "height", params.Height, "steps", params.Steps)
-
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	w := web.GetWriter(ctx)
 	var progressMu sync.Mutex
 	var progressErr error
 	if stream {
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.Header().Set("Cache-Control", "no-cache")
 		params.Progress = func(event model.GenerationProgress) {
 			progressMu.Lock()
 			defer progressMu.Unlock()
@@ -212,7 +204,26 @@ func (a *app) generate(ctx context.Context, modelID string, params model.Generat
 			}
 		}
 	}
-	image, err := handle.Generate(ctx, params)
+
+	var acquired bool
+	var image model.GeneratedImage
+	err := a.pool.Malina.Use(ctx, modelID, func(handle *malina.Malina) error {
+		acquired = true
+		if stream {
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.Header().Set("Cache-Control", "no-cache")
+		}
+
+		a.log.Info(ctx, "image-generation", "operation", operation, "model", modelID, "width", params.Width, "height", params.Height, "steps", params.Steps)
+
+		var err error
+		image, err = handle.Generate(ctx, params)
+		return err
+	})
+	if !acquired {
+		return errs.FromSDK(err)
+	}
+
 	progressMu.Lock()
 	defer progressMu.Unlock()
 	if progressErr != nil {

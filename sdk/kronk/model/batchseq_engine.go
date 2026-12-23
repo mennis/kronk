@@ -534,6 +534,13 @@ func (e *batchSeqEngine) beginSubmit() error {
 	return nil
 }
 
+func (e *batchSeqEngine) ready() bool {
+	e.submitMu.Lock()
+	defer e.submitMu.Unlock()
+
+	return e.accepting
+}
+
 func (e *batchSeqEngine) closeAdmission(err error) {
 	e.submitMu.Lock()
 	defer e.submitMu.Unlock()

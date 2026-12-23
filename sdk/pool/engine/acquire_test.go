@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -1050,5 +1051,48 @@ func TestCapacityEvictionRetainsModelWhenUnloadFails(t *testing.T) {
 	}
 	if got := len(rm.Usage().Reservations); got != 1 {
 		t.Errorf("Reservations: got %d, want 1", got)
+	}
+}
+
+func TestCapacityEvictionSkipsVictimThatBecomesActive(t *testing.T) {
+	pl := &preparedLoader{handles: make(map[string]*preparedHandle)}
+	var victim string
+	log := func(_ context.Context, _ string, args ...any) {
+		// The first victim is chosen but not yet removed: a request reaches it.
+		if i := slices.Index(args, any("victim")); victim == "" && i >= 0 && slices.Contains(args, any("evict-before-load")) {
+			victim = args[i+1].(string)
+			pl.handles[victim].activeStreams.Store(1)
+		}
+	}
+	p, err := New(Config{Log: log, Resman: newTestResourceManager(t), MaxItems: 2}, pl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { p.cache.StopAllGoroutines() })
+
+	for _, key := range []string{"a", "b", "c"} {
+		if _, err := p.Acquire(t.Context(), loader.LoadRequest{ModelID: key, Key: key}); err != nil {
+			t.Fatalf("Acquire %s: %v", key, err)
+		}
+	}
+
+	if victim == "" {
+		t.Fatal("no eviction was attempted")
+	}
+	if _, exists := p.GetExisting(victim); !exists {
+		t.Errorf("model %s: got evicted while active, want resident", victim)
+	}
+}
+
+func TestAcquireUnreadyActiveHandleReportsBusy(t *testing.T) {
+	pl := &preparedLoader{handles: make(map[string]*preparedHandle)}
+	p, req := newUnloadPool(t, pl, 0)
+
+	h, _ := p.GetExisting(req.Key)
+	h.closed.Store(true)
+	h.activeStreams.Store(1)
+
+	if _, err := p.Acquire(t.Context(), req); !errors.Is(err, ErrServerBusy) {
+		t.Errorf("Acquire: got %v, want ErrServerBusy", err)
 	}
 }

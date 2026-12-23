@@ -278,6 +278,14 @@ export default function DocsSDKBucky() {
               <p className="doc-description">ErrAdmissionTimeout indicates that a request could not obtain an admission permit within the configured admission timeout.</p>
             </div>
 
+            <div className="doc-section" id="var-errunloaded">
+              <h4>ErrUnloaded</h4>
+              <pre className="code-block">
+                <code>{`var ErrUnloaded = errors.New("whisper has been unloaded")`}</code>
+              </pre>
+              <p className="doc-description">ErrUnloaded indicates that the model was unloaded before the request was admitted. The request had no effect, so it is safe to acquire the model again and retry.</p>
+            </div>
+
             <div className="doc-section" id="var-fmtlogger">
               <h4>FmtLogger</h4>
               <pre className="code-block">
@@ -340,6 +348,7 @@ export default function DocsSDKBucky() {
                 <li><a href="#var-variable">Variable</a></li>
                 <li><a href="#var-discardlogger">DiscardLogger</a></li>
                 <li><a href="#var-erradmissiontimeout">ErrAdmissionTimeout</a></li>
+                <li><a href="#var-errunloaded">ErrUnloaded</a></li>
                 <li><a href="#var-fmtlogger">FmtLogger</a></li>
               </ul>
             </div>

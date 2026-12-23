@@ -43,20 +43,17 @@ func (a *app) embeddings(ctx context.Context, r *http.Request) web.Encoder {
 		return errs.Errorf(errs.InvalidArgument, "model name must be a string")
 	}
 
-	krn, err := a.pool.Kronk.AquireModel(ctx, modelID)
+	err := a.pool.Kronk.Use(ctx, modelID, func(krn *kronk.Kronk) error {
+		if !krn.ModelInfo().IsEmbedModel {
+			return errs.Errorf(errs.InvalidArgument, "model doesn't support embedding")
+		}
+
+		a.log.Info(ctx, "embedding", "REQUEST-INPUT", req.String())
+
+		_, err := krn.EmbeddingsHTTP(ctx, a.log.Info, web.GetWriter(ctx), model.MapToModelD(req))
+		return err
+	})
 	if err != nil {
-		return errs.FromSDK(err)
-	}
-
-	if !krn.ModelInfo().IsEmbedModel {
-		return errs.Errorf(errs.InvalidArgument, "model doesn't support embedding")
-	}
-
-	a.log.Info(ctx, "embedding", "REQUEST-INPUT", req.String())
-
-	d := model.MapToModelD(req)
-
-	if _, err := krn.EmbeddingsHTTP(ctx, a.log.Info, web.GetWriter(ctx), d); err != nil {
 		if errors.Is(err, kronk.ErrResponseCommitted) {
 			return web.NewNoResponseError(errs.FromSDK(err))
 		}

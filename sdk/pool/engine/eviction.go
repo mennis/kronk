@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -69,7 +70,8 @@ func selectEvictionVictim(reason string, req resman.PlanRequest, idleColdestFirs
 
 // evictOneIdle selects an idle pool entry to evict and waits for the
 // eviction callback to release the reservation. Returns ErrServerBusy
-// when no idle victim is available.
+// when no idle victim is available. It returns nil without freeing anything
+// if the victim became active, so callers must retry their reservation.
 //
 // Selection policy:
 //   - When reason is "budget" and req has a non-zero footprint, prefer
@@ -121,6 +123,11 @@ func (c *Pool[H]) evictOneIdle(ctx context.Context, newKey, reason string, req r
 
 	evictStart := time.Now()
 	if err := c.InvalidateSync(ctx, victim); err != nil {
+		// A request reached the victim first. It is no longer idle, so the
+		// caller's next attempt picks another entry or reports busy.
+		if errors.Is(err, ErrModelInUse) {
+			return nil
+		}
 		return fmt.Errorf("evict-one-idle: %w", err)
 	}
 
@@ -170,6 +177,9 @@ func (c *Pool[H]) eviction(event otter.DeletionEvent[string, H]) {
 
 	if err := event.Value.Unload(ctx); err != nil {
 		metrics.ObservePoolUnloadDuration(event.Key, time.Since(unloadStart))
+		if n := event.Value.ActiveStreams(); n > 0 {
+			err = fmt.Errorf("%w: key[%s] active-streams[%d]: %w", ErrModelInUse, event.Key, n, err)
+		}
 		c.restoreAfterFailedEviction(ctx, event, err)
 		return
 	}

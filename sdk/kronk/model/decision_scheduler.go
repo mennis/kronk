@@ -313,6 +313,13 @@ func (s *decisionScheduler) beginSubmit() error {
 	return nil
 }
 
+func (s *decisionScheduler) ready() bool {
+	s.submitMu.Lock()
+	defer s.submitMu.Unlock()
+
+	return s.accepting
+}
+
 func (s *decisionScheduler) closeAdmission(err error) {
 	s.submitMu.Lock()
 	defer s.submitMu.Unlock()

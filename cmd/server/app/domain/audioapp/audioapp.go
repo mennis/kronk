@@ -14,7 +14,9 @@ import (
 	"github.com/ardanlabs/kronk/cmd/server/app/sdk/errs"
 	"github.com/ardanlabs/kronk/cmd/server/foundation/logger"
 	"github.com/ardanlabs/kronk/cmd/server/foundation/web"
+	"github.com/ardanlabs/kronk/sdk/bucky"
 	"github.com/ardanlabs/kronk/sdk/bucky/model"
+	"github.com/ardanlabs/kronk/sdk/kronk"
 	kmodel "github.com/ardanlabs/kronk/sdk/kronk/model"
 	"github.com/ardanlabs/kronk/sdk/pool"
 	"github.com/ardanlabs/kronk/sdk/tools/ffmpeg"
@@ -115,21 +117,23 @@ func (a *app) transcribe(ctx context.Context, r *http.Request, forceTranslate bo
 	}
 	a.log.Info(ctx, task, "model", modelID, "filename", hdr.Filename, "size", hdr.Size, "language", language, "response-format", respFmt)
 
-	b, err := a.pool.Bucky.AquireModel(ctx, modelID)
+	var tr model.Transcription
+	err = a.pool.Bucky.Use(ctx, modelID, func(b *bucky.Bucky) error {
+		if translate && !b.ModelInfo().IsMultilingual {
+			return errs.Errorf(errs.InvalidArgument, "model[%s] is english-only but translation was requested", modelID)
+		}
+		if !b.ModelInfo().IsMultilingual && language != "" && language != "en" {
+			return errs.Errorf(errs.InvalidArgument, "model[%s] is english-only but language[%s] was requested", modelID, language)
+		}
+
+		var err error
+		if tr, err = b.TranscribeFile(ctx, file, opts...); err != nil {
+			return fmt.Errorf("transcribe: %w", err)
+		}
+		return nil
+	})
 	if err != nil {
 		return errs.FromSDK(err)
-	}
-
-	if translate && !b.ModelInfo().IsMultilingual {
-		return errs.Errorf(errs.InvalidArgument, "model[%s] is english-only but translation was requested", modelID)
-	}
-	if !b.ModelInfo().IsMultilingual && language != "" && language != "en" {
-		return errs.Errorf(errs.InvalidArgument, "model[%s] is english-only but language[%s] was requested", modelID, language)
-	}
-
-	tr, err := b.TranscribeFile(ctx, file, opts...)
-	if err != nil {
-		return errs.FromSDK(fmt.Errorf("transcribe: %w", err))
 	}
 
 	duration := tr.Duration
@@ -165,12 +169,12 @@ func (a *app) speech(ctx context.Context, r *http.Request) web.Encoder {
 		}
 	}
 
-	krn, err := a.pool.Kronk.AquireModel(ctx, req.Model)
-	if err != nil {
-		return errs.FromSDK(err)
-	}
-
-	response, err := krn.Speech(ctx, kmodel.SpeechRequest{Input: req.Input, Voice: req.Voice})
+	var response kmodel.SpeechResponse
+	err := a.pool.Kronk.Use(ctx, req.Model, func(krn *kronk.Kronk) error {
+		var err error
+		response, err = krn.Speech(ctx, kmodel.SpeechRequest{Input: req.Input, Voice: req.Voice})
+		return err
+	})
 	if err != nil {
 		return errs.FromSDK(err)
 	}

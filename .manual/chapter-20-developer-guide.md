@@ -264,6 +264,12 @@ Eviction can only help if idle candidates release the resources the new plan
 needs. A handle returned by a lookup is not a separate lease. Recheck active
 use before unloading, including on explicit invalidation.
 
+Because an acquired handle is not a lease, another load can evict it before the
+caller's first request. Server handlers use the pool's `Use` or `UseCustom`,
+which acquires the model again when the backend returns its `ErrUnloaded`.
+Return `ErrUnloaded` only for a request that had no effect. A handle's `Ready`
+method must report false once its engine has stopped, so the pool replaces it.
+
 An asynchronous invalidation can return before cleanup finishes. A synchronous
 one reports the outcome. If unload fails, restore the entry and retain its
 reservation. Do not report available memory while the backend still owns it.

@@ -141,6 +141,14 @@ func (p *Pool) AquireModel(ctx context.Context, modelID string) (*bucky.Bucky, e
 	})
 }
 
+// Use acquires the model and passes it to use, acquiring it again if the pool
+// unloaded it before use's first request was admitted. Prefer it to a separate
+// acquisition. use can run more than once, so build mutable input inside it.
+func (p *Pool) Use(ctx context.Context, modelID string, use func(*bucky.Bucky) error) error {
+	acquire := func() (*bucky.Bucky, error) { return p.AquireModel(ctx, modelID) }
+	return engine.Use(bucky.ErrUnloaded, acquire, use)
+}
+
 // GetExisting returns a pooled handle if it exists, without creating
 // one.
 func (p *Pool) GetExisting(key string) (*bucky.Bucky, bool) {
