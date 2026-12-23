@@ -946,3 +946,63 @@ func countKind(evs []Event, kind EventKind) int {
 	}
 	return n
 }
+
+func TestFeedAfterClose(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	decode := func([]float32, bool, []whisper.Token) (Transcription, []whisper.Token, error) {
+		close(entered)
+		<-release
+		return Transcription{}, nil, nil
+	}
+	s := newStream(StreamConfig{PartialEveryMs: -1, DisableVAD: true}.withDefaults(), decode, func() {})
+
+	loud := tone(1000, 0.5)
+	if err := s.Feed(t.Context(), loud); err != nil {
+		t.Fatal(err)
+	}
+
+	var wg sync.WaitGroup
+	wg.Go(func() { s.Close() })
+	select {
+	case <-entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("final flush never decoded")
+	}
+
+	// The worker has drained its queue, so accepted audio would be lost.
+	for range 40 {
+		if err := s.Feed(t.Context(), loud); err == nil {
+			t.Error("Feed after Close: got nil, want error")
+			break
+		}
+	}
+	close(release)
+	wg.Wait()
+}
+
+func TestCloseWaitsForFeedInProgress(t *testing.T) {
+	decoded := 0
+	s := newStream(StreamConfig{PartialEveryMs: -1, DisableVAD: true}.withDefaults(),
+		func([]float32, bool, []whisper.Token) (Transcription, []whisper.Token, error) {
+			decoded++
+			return Transcription{}, nil, nil
+		}, func() {})
+
+	// Stand in for a Feed that passed its checks just before Close.
+	s.feedMu.RLock()
+	var wg sync.WaitGroup
+	wg.Go(func() { s.Close() })
+	<-s.closeC
+	select {
+	case <-s.doneC:
+		t.Error("worker finished while a Feed was in progress")
+	case <-time.After(50 * time.Millisecond):
+	}
+	s.inC <- tone(1000, 0.5)
+	s.feedMu.RUnlock()
+	wg.Wait()
+
+	if decoded != 1 {
+		t.Errorf("decodes of accepted audio: got %d, want 1", decoded)
+	}
+}

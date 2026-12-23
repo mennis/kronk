@@ -442,7 +442,8 @@ type Stream struct {
 	doneC  chan struct{}
 
 	closeOnce sync.Once
-	resetPCM  atomic.Bool // The worker signals a session boundary to the producer.
+	feedMu    sync.RWMutex // Feed holds it for reading, so the worker can wait out a Feed that raced Close.
+	resetPCM  atomic.Bool  // The worker signals a session boundary to the producer.
 
 	// Worker-owned; only touched on the run goroutine.
 	buf          []float32
@@ -580,9 +581,14 @@ func (s *Stream) Feed(ctx context.Context, samples []float32) error {
 	cp := make([]float32, len(samples))
 	copy(cp, samples)
 
+	s.feedMu.RLock()
+	defer s.feedMu.RUnlock()
+
 	select {
 	case <-s.doneC:
 		return fmt.Errorf("feed: %w", ErrStreamStopped)
+	case <-s.closeC:
+		return fmt.Errorf("feed: stream closed")
 	default:
 	}
 
@@ -794,6 +800,10 @@ func (s *Stream) run() {
 			}
 
 		case <-s.closeC:
+			// A Feed that started before Close may still queue its batch.
+			// Later ones see closeC and are refused.
+			s.feedMu.Lock()
+			s.feedMu.Unlock()
 			s.drainInput()
 			if err := s.finalFlush(); err != nil {
 				s.emitEvent(Event{Kind: EventError, Err: err})
