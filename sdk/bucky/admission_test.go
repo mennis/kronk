@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/ardanlabs/kronk/sdk/bucky/model"
@@ -110,4 +111,42 @@ func TestAcquireModelQueueDepth(t *testing.T) {
 	if active := b.ActiveStreams(); active != 0 {
 		t.Errorf("ActiveStreams: got %d, want 0", active)
 	}
+}
+
+func TestUnloadWaitKeepsAdmissionCancellable(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := &Bucky{cfg: model.Config{AdmissionTimeout: time.Minute}, admissionCh: make(chan struct{}, 1)}
+		b.activeStreams.Store(1)
+
+		unloadErr := make(chan error, 1)
+		go func() {
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			unloadErr <- b.Unload(ctx)
+		}()
+		synctest.Wait()
+
+		start := time.Now()
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		defer cancel()
+		if _, err := b.acquireModel(ctx); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("acquireModel during unload: got %v, want context.DeadlineExceeded", err)
+		}
+		if got := time.Since(start); got != 50*time.Millisecond {
+			t.Errorf("acquireModel wait: got %v, want 50ms", got)
+		}
+
+		// A request held by an unload that times out proceeds.
+		if _, err := b.acquireModel(t.Context()); err != nil {
+			t.Errorf("acquireModel after unload timeout: %v", err)
+		} else {
+			b.releaseModel()
+		}
+		if err := <-unloadErr; !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("unload: got %v, want context.DeadlineExceeded", err)
+		}
+		if got := b.activeStreams.Load(); got != 1 {
+			t.Errorf("active streams: got %d, want 1", got)
+		}
+	})
 }
