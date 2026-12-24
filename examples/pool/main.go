@@ -138,33 +138,37 @@ func acquireAndAsk(p *pool.Pool) error {
 
 	fmt.Println("\nAcquiring question model:", questionModel)
 
-	krn, err := p.Kronk.AquireModel(ctx, questionModel)
-	if err != nil {
-		return fmt.Errorf("acquire model: %w", err)
-	}
-
 	question := "Hello model"
 
 	fmt.Println()
 	fmt.Println("QUESTION:", question)
 	fmt.Println()
 
-	d := model.D{
-		"messages": model.DocumentArray(
-			model.TextMessage(model.RoleUser, question),
-		),
-		"temperature": 0.7,
-		"top_p":       0.9,
-		"top_k":       40,
-		"max_tokens":  2048,
-	}
+	// The pool can unload an idle model at any time. Use loads it again if that
+	// happens before the request starts, so this function can run more than once.
+	err := p.Kronk.Use(ctx, questionModel, func(krn *kronk.Kronk) error {
+		d := model.D{
+			"messages": model.DocumentArray(
+				model.TextMessage(model.RoleUser, question),
+			),
+			"temperature": 0.7,
+			"top_p":       0.9,
+			"top_k":       40,
+			"max_tokens":  2048,
+		}
 
-	ch, err := krn.ChatStreaming(ctx, d)
+		ch, err := krn.ChatStreaming(ctx, d)
+		if err != nil {
+			return fmt.Errorf("chat streaming: %w", err)
+		}
+
+		return streamResponse(ch)
+	})
 	if err != nil {
-		return fmt.Errorf("chat streaming: %w", err)
+		return fmt.Errorf("use model: %w", err)
 	}
 
-	return streamResponse(ch)
+	return nil
 }
 
 func acquireAndSee(p *pool.Pool) error {
@@ -172,11 +176,6 @@ func acquireAndSee(p *pool.Pool) error {
 	defer cancel()
 
 	fmt.Println("\nAcquiring vision model:", visionModel)
-
-	krn, err := p.Kronk.AquireModel(ctx, visionModel)
-	if err != nil {
-		return fmt.Errorf("acquire model: %w", err)
-	}
 
 	image, err := readImage(imageFile)
 	if err != nil {
@@ -187,21 +186,28 @@ func acquireAndSee(p *pool.Pool) error {
 
 	fmt.Printf("\nQuestion: %s\n", question)
 
-	d := model.D{
-		"messages":        model.ImageMessage(question, image, "jpeg"),
-		"enable_thinking": true,
-		"temperature":     0.7,
-		"top_p":           0.9,
-		"top_k":           40,
-		"max_tokens":      2048,
-	}
+	err = p.Kronk.Use(ctx, visionModel, func(krn *kronk.Kronk) error {
+		d := model.D{
+			"messages":        model.ImageMessage(question, image, "jpeg"),
+			"enable_thinking": true,
+			"temperature":     0.7,
+			"top_p":           0.9,
+			"top_k":           40,
+			"max_tokens":      2048,
+		}
 
-	ch, err := krn.ChatStreaming(ctx, d)
+		ch, err := krn.ChatStreaming(ctx, d)
+		if err != nil {
+			return fmt.Errorf("vision streaming: %w", err)
+		}
+
+		return streamResponse(ch)
+	})
 	if err != nil {
-		return fmt.Errorf("vision streaming: %w", err)
+		return fmt.Errorf("use model: %w", err)
 	}
 
-	return streamResponse(ch)
+	return nil
 }
 
 func streamResponse(ch <-chan model.ChatResponse) error {
