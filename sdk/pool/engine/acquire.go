@@ -327,6 +327,9 @@ func (c *Pool[H]) reserveWithEviction(ctx context.Context, newKey string, req re
 		}
 	}()
 
+	// A request can reach a victim before it unloads. Try another one.
+	busy := ErrServerBusy
+
 	for attempt := range maxAttempts {
 
 		// Enforce the items-in-pool cap before attempting to reserve.
@@ -343,7 +346,12 @@ func (c *Pool[H]) reserveWithEviction(ctx context.Context, newKey string, req re
 				"items-in-pool", c.itemsInPool.Load(),
 				"max-models-in-pool", c.maxItems,
 			)
-			if err := c.evictOneIdle(ctx, newKey, "cap", req); err != nil {
+			err := c.evictOneIdle(ctx, newKey, "cap", req)
+			if errors.Is(err, ErrModelInUse) {
+				busy = err
+				continue
+			}
+			if err != nil {
 				c.log(ctx, "reserve",
 					"status", "cap-evict-failed",
 					"key", newKey,
@@ -397,7 +405,12 @@ func (c *Pool[H]) reserveWithEviction(ctx context.Context, newKey string, req re
 		)
 		c.LogResmanUsage(ctx, "no-capacity", "key", newKey)
 
-		if err := c.evictOneIdle(ctx, newKey, "budget", req); err != nil {
+		err = c.evictOneIdle(ctx, newKey, "budget", req)
+		if errors.Is(err, ErrModelInUse) {
+			busy = err
+			continue
+		}
+		if err != nil {
 			c.log(ctx, "reserve",
 				"status", "budget-evict-failed",
 				"key", newKey,
@@ -414,7 +427,7 @@ func (c *Pool[H]) reserveWithEviction(ctx context.Context, newKey string, req re
 		"max-attempts", maxAttempts,
 	)
 	metrics.AddPoolLoadFailure("reserve")
-	return resman.Ticket{}, resman.LoadPlan{}, fmt.Errorf("reserve: gave up after %d eviction attempts", maxAttempts)
+	return resman.Ticket{}, resman.LoadPlan{}, fmt.Errorf("reserve: gave up after %d eviction attempts: %w", maxAttempts, busy)
 }
 
 // checkRequestFitsBudget returns a non-nil error when the request can

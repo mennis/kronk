@@ -36,7 +36,8 @@ func selectEvictionVictim(reason string, req resman.PlanRequest, idle []string, 
 
 // evictOneIdle selects an idle pool entry to evict and waits for the
 // eviction callback to release the reservation. Returns ErrServerBusy
-// when no idle victim is available.
+// when no idle victim is available. The error also matches ErrModelInUse if
+// a request reached the victim first, so callers can try another.
 func (c *Pool[H]) evictOneIdle(ctx context.Context, newKey, reason string, req resman.PlanRequest) error {
 	// A cap hit can coincide with memory pressure. Only stop at the first
 	// idle entry when the request fits without reclaiming any memory.
@@ -159,6 +160,9 @@ func (c *Pool[H]) eviction(event otter.DeletionEvent[string, H]) {
 		}
 	} else {
 		err = event.Value.Unload(ctx)
+		if n := event.Value.ActiveStreams(); err != nil && n > 0 {
+			err = fmt.Errorf("%w: key[%s] active-streams[%d]: %w", ErrModelInUse, event.Key, n, err)
+		}
 	}
 	if err != nil {
 		metrics.ObservePoolUnloadDuration(event.Key, time.Since(unloadStart))
