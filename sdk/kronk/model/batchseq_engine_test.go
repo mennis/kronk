@@ -720,3 +720,60 @@ func newTestBatchSeqEngine(queueDepth int, evaluate batchSeqEvaluateFunc) *batch
 		accepting:   true,
 	}
 }
+
+func TestModelNotReadyAfterEngineFailure(t *testing.T) {
+	fatal := errors.New("decode failed")
+
+	t.Run("sequence batch", func(t *testing.T) {
+		e := newTestBatchSeqEngine(1, func(batchSeqSchedule) ([][]float32, bool, error) {
+			return nil, true, fatal
+		})
+		m := Model{batchSeq: e}
+		if !m.Ready() {
+			t.Error("before failure: got not ready, want ready")
+		}
+		e.start()
+		if _, err := e.run(t.Context(), []batchSeqItem{{tokens: []llama.Token{1}}}, 1); !errors.Is(err, fatal) {
+			t.Fatalf("run: got %v, want %v", err, fatal)
+		}
+		<-e.doneCh
+		if m.Ready() {
+			t.Error("after failure: got ready, want not ready")
+		}
+	})
+
+	t.Run("decision", func(t *testing.T) {
+		engine := decisionEngine{maxSequences: 1, maxTokens: 100, maxOutputs: 10}
+		s := newDecisionScheduler(&engine, 1)
+		s.evaluate = func([]decisionScheduledEntry) ([][][]float32, bool, error) {
+			return nil, true, fatal
+		}
+		engine.scheduler = s
+		m := Model{decision: &engine}
+		if !m.Ready() {
+			t.Error("before failure: got not ready, want ready")
+		}
+		job := newDecisionJob(t.Context(), []decisionWork{decisionTestWork(2, 1)})
+		s.requestQ <- job
+		s.start()
+		if result := <-job.resultCh; !errors.Is(result.err, fatal) {
+			t.Fatalf("job: got %v, want %v", result.err, fatal)
+		}
+		<-s.doneCh
+		if m.Ready() {
+			t.Error("after failure: got ready, want not ready")
+		}
+	})
+
+	t.Run("speech", func(t *testing.T) {
+		e := speechEngine{stopCh: make(chan struct{}), accepting: true}
+		m := Model{speech: &e}
+		if !m.Ready() {
+			t.Error("before failure: got not ready, want ready")
+		}
+		e.shutdown(fatal)
+		if m.Ready() {
+			t.Error("after failure: got ready, want not ready")
+		}
+	})
+}

@@ -1245,3 +1245,16 @@ func TestCapacityEvictionSkipsVictimThatBecomesActive(t *testing.T) {
 		t.Errorf("model %s: got evicted while active, want resident", victim)
 	}
 }
+
+func TestAcquireUnreadyActiveHandleReportsBusy(t *testing.T) {
+	pl := &preparedLoader{handles: make(map[string]*preparedHandle)}
+	p, req := newUnloadPool(t, pl, 0)
+
+	h, _ := p.GetExisting(req.Key)
+	h.closed.Store(true)
+	h.activeStreams.Store(1)
+
+	if _, err := p.Acquire(t.Context(), req); !errors.Is(err, ErrServerBusy) {
+		t.Errorf("Acquire: got %v, want ErrServerBusy", err)
+	}
+}

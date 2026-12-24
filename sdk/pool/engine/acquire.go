@@ -14,7 +14,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 )
 
-// Handles such as Malina can stop accepting work after a terminal failure.
+// Handles can stop accepting work after a terminal failure.
 func handleReady(h loader.Handle) bool {
 	r, ok := h.(interface{ Ready() bool })
 	return !ok || r.Ready()
@@ -97,6 +97,9 @@ func (c *Pool[H]) Acquire(ctx context.Context, req loader.LoadRequest) (H, error
 				// Only this flight can replace the key. Retire the closed
 				// handle here so a late waiter cannot evict its replacement.
 				if err := c.InvalidateSync(loadCtx, req.Key); err != nil {
+					if errors.Is(err, ErrModelInUse) {
+						err = fmt.Errorf("%w: %w", ErrServerBusy, err)
+					}
 					return zero, fmt.Errorf("acquire: retire closed handle: %w", err)
 				}
 				break

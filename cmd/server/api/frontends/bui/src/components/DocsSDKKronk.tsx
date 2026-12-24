@@ -463,7 +463,7 @@ export default function DocsSDKKronk() {
               <pre className="code-block">
                 <code>func (krn *Kronk) Ready() bool</code>
               </pre>
-              <p className="doc-description">Ready reports whether the handle is open for admission. A timeout waiting for active requests leaves it ready, but a failed model shutdown does not.</p>
+              <p className="doc-description">Ready reports whether the handle is open for admission and its engine still accepts work. A timeout waiting for active requests leaves it ready, but a failed model shutdown or a fatal engine error does not.</p>
             </div>
 
             <div className="doc-section" id="method-kronk-rerank">

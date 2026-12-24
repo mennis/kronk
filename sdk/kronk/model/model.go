@@ -1370,6 +1370,24 @@ func (m *Model) endActiveOperation() int32 {
 	return remaining
 }
 
+// Ready reports whether the model's engine still accepts work. An embedding,
+// reranking, decision or speech engine stops for good after a fatal native
+// error. Do not call Ready concurrently with Unload.
+func (m *Model) Ready() bool {
+	switch {
+	case m.unloaded.Load():
+		return false
+	case m.batchSeq != nil:
+		return m.batchSeq.ready()
+	case m.decision != nil:
+		return m.decision.scheduler.ready()
+	case m.speech != nil:
+		return m.speech.ready()
+	default:
+		return true
+	}
+}
+
 func (m *Model) Unload(ctx context.Context) error {
 	if !m.unloadMu.TryLock() {
 		return errors.New("unload: already in progress")
