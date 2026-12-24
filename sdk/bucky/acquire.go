@@ -42,7 +42,7 @@ func (b *Bucky) beginStream(ctx context.Context) error {
 		b.shutdown.Lock()
 		if b.shutdownFlag {
 			b.shutdown.Unlock()
-			return fmt.Errorf("acquire-model: whisper has been unloaded")
+			return fmt.Errorf("acquire-model: %w", ErrUnloaded)
 		}
 		draining := b.draining
 		if draining == nil {

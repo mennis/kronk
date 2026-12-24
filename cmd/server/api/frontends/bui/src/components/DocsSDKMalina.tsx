@@ -305,6 +305,7 @@ export default function DocsSDKMalina() {
               <p className="doc-description">// ErrInvalidRequest identifies invalid generation parameters. ErrInvalidRequest = model.ErrInvalidRequest</p>
               <p className="doc-description">// ErrAdmissionTimeout identifies expiration while waiting for admission. ErrAdmissionTimeout = errors.New("generation admission timed out")</p>
               <p className="doc-description">// ErrClosed identifies use after unloading has begun. ErrClosed = errors.New("malina is closed")</p>
+              <p className="doc-description">// ErrUnloaded identifies a request refused by a closed handle before it // started. It accompanies ErrClosed. The request had no effect, so it is // safe to acquire the model again and retry. ErrUnloaded = errors.New("malina was unloaded before the request started")</p>
               <p className="doc-description">// ErrPoisoned identifies a terminal native generation failure. ErrPoisoned = errors.New("malina is poisoned")</p>
             </div>
 

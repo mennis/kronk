@@ -404,3 +404,15 @@ func TestInitWithoutPathIsIdempotent(t *testing.T) {
 		t.Fatalf("Init() error = %v", err)
 	}
 }
+
+func TestGenerateAfterUnloadIsRetryable(t *testing.T) {
+	m := newTestMalina(t, &fakeBackend{}, 1, 1)
+	if err := m.Unload(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := m.Generate(t.Context(), testParams())
+	if !errors.Is(err, ErrUnloaded) || !errors.Is(err, ErrClosed) {
+		t.Errorf("Generate: got %v, want ErrUnloaded and ErrClosed", err)
+	}
+}

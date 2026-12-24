@@ -363,6 +363,22 @@ export default function DocsSDKPool() {
               </pre>
               <p className="doc-description">Shutdown releases all apis from the pool and performs a proper unloading.</p>
             </div>
+
+            <div className="doc-section" id="method-pool-use">
+              <h4>Pool.Use</h4>
+              <pre className="code-block">
+                <code>func (p *Pool) Use(ctx context.Context, modelID string, use func(*kronk.Kronk) error) error</code>
+              </pre>
+              <p className="doc-description">Use acquires the model and passes it to use, acquiring it again if the pool unloaded it before use's first request was admitted. Prefer it to a separate acquisition. use can run more than once, so build mutable input inside it.</p>
+            </div>
+
+            <div className="doc-section" id="method-pool-usecustom">
+              <h4>Pool.UseCustom</h4>
+              <pre className="code-block">
+                <code>func (p *Pool) UseCustom(ctx context.Context, key string, cfg model.Config, use func(*kronk.Kronk) error) error</code>
+              </pre>
+              <p className="doc-description">UseCustom is Use for a model with a pre-built config. See AquireCustom.</p>
+            </div>
           </div>
 
           <div className="card" id="constants">
@@ -463,6 +479,8 @@ export default function DocsSDKPool() {
                 <li><a href="#method-pool-resolvedmodelconfig">Pool.ResolvedModelConfig</a></li>
                 <li><a href="#method-pool-resourcemanager">Pool.ResourceManager</a></li>
                 <li><a href="#method-pool-shutdown">Pool.Shutdown</a></li>
+                <li><a href="#method-pool-use">Pool.Use</a></li>
+                <li><a href="#method-pool-usecustom">Pool.UseCustom</a></li>
               </ul>
             </div>
             <div className="doc-index-section">

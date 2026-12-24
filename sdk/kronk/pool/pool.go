@@ -220,6 +220,20 @@ func (p *Pool) AquireModel(ctx context.Context, modelID string) (*kronk.Kronk, e
 	return krn, translateCapacityError(err)
 }
 
+// Use acquires the model and passes it to use, acquiring it again if the pool
+// unloaded it before use's first request was admitted. Prefer it to a separate
+// acquisition. use can run more than once, so build mutable input inside it.
+func (p *Pool) Use(ctx context.Context, modelID string, use func(*kronk.Kronk) error) error {
+	acquire := func() (*kronk.Kronk, error) { return p.AquireModel(ctx, modelID) }
+	return engine.Use(kronk.ErrModelUnavailable, acquire, use)
+}
+
+// UseCustom is Use for a model with a pre-built config. See AquireCustom.
+func (p *Pool) UseCustom(ctx context.Context, key string, cfg model.Config, use func(*kronk.Kronk) error) error {
+	acquire := func() (*kronk.Kronk, error) { return p.AquireCustom(ctx, key, cfg) }
+	return engine.Use(kronk.ErrModelUnavailable, acquire, use)
+}
+
 // AquireCustom will provide a kronk API for a model using a pre-built config.
 // This bypasses the normal catalog resolution path. The key includes the
 // canonical model ID followed by the custom workload name.

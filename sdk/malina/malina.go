@@ -21,6 +21,11 @@ var (
 	// ErrClosed identifies use after unloading has begun.
 	ErrClosed = errors.New("malina is closed")
 
+	// ErrUnloaded identifies a request refused by a closed handle before it
+	// started. It accompanies ErrClosed. The request had no effect, so it is
+	// safe to acquire the model again and retry.
+	ErrUnloaded = errors.New("malina was unloaded before the request started")
+
 	// ErrPoisoned identifies a terminal native generation failure.
 	ErrPoisoned = errors.New("malina is poisoned")
 )
@@ -180,8 +185,8 @@ func (m *Malina) GenerateVideo(ctx context.Context, params model.VideoParams) (m
 }
 
 func (m *Malina) submit(ctx context.Context, run func(backend) (any, error)) (any, error) {
-	if err := m.closedError(); err != nil {
-		return nil, err
+	if !m.Ready() {
+		return nil, m.refusedError()
 	}
 
 	timer := time.NewTimer(m.config.AdmissionTimeout)
@@ -194,7 +199,7 @@ func (m *Malina) submit(ctx context.Context, run func(backend) (any, error)) (an
 	case <-timer.C:
 		return nil, errors.Join(ErrAdmissionTimeout, context.DeadlineExceeded)
 	case <-m.stop:
-		return nil, m.closedError()
+		return nil, m.refusedError()
 	}
 	defer func() { <-m.admit }()
 
@@ -202,7 +207,7 @@ func (m *Malina) submit(ctx context.Context, run func(backend) (any, error)) (an
 	// Shutdown may have won while we waited for a permit.
 	m.mu.Lock()
 	if m.closed {
-		err := errors.Join(ErrClosed, m.terminal)
+		err := errors.Join(ErrUnloaded, ErrClosed, m.terminal)
 		m.mu.Unlock()
 		return nil, err
 	}
@@ -221,7 +226,7 @@ func (m *Malina) submit(ctx context.Context, run func(backend) (any, error)) (an
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case <-m.stop:
-		return nil, m.closedError()
+		return nil, m.refusedError()
 	}
 
 	select {
@@ -236,7 +241,7 @@ func (m *Malina) submit(ctx context.Context, run func(backend) (any, error)) (an
 
 	case <-m.stop:
 		if r.cancel() {
-			return nil, m.closedError()
+			return nil, m.refusedError()
 		}
 		return generationResult(ctx, <-r.done)
 	}
@@ -377,7 +382,7 @@ func (m *Malina) start(r *request) error {
 	defer r.mu.Unlock()
 
 	if m.closed {
-		return errors.Join(ErrClosed, m.terminal)
+		return errors.Join(ErrUnloaded, ErrClosed, m.terminal)
 	}
 	if r.stop {
 		return r.ctx.Err()
@@ -412,6 +417,11 @@ func (m *Malina) closedError() error {
 		return nil
 	}
 	return errors.Join(ErrClosed, m.terminal)
+}
+
+// refusedError reports a request that a closed handle never started.
+func (m *Malina) refusedError() error {
+	return errors.Join(ErrUnloaded, m.closedError())
 }
 
 func (m *Malina) stopBackends() {

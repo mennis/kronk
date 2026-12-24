@@ -2,6 +2,7 @@ package bucky
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -17,6 +18,11 @@ const Version = kronk.Version
 // ErrAdmissionTimeout indicates that a request could not obtain an admission
 // permit within the configured admission timeout.
 var ErrAdmissionTimeout = kronk.ErrAdmissionTimeout
+
+// ErrUnloaded indicates that the model was unloaded before the request was
+// admitted. The request had no effect, so it is safe to acquire the model
+// again and retry.
+var ErrUnloaded = errors.New("whisper has been unloaded")
 
 // =============================================================================
 

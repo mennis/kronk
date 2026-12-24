@@ -115,6 +115,14 @@ func (p *Pool) AquireModel(ctx context.Context, modelID string) (*malinasdk.Mali
 	return p.AcquireModel(ctx, modelID)
 }
 
+// Use acquires the model and passes it to use, acquiring it again if the pool
+// unloaded it before use's first request was admitted. Prefer it to a separate
+// acquisition. use can run more than once, so build mutable input inside it.
+func (p *Pool) Use(ctx context.Context, modelID string, use func(*malinasdk.Malina) error) error {
+	acquire := func() (*malinasdk.Malina, error) { return p.AcquireModel(ctx, modelID) }
+	return engine.Use(malinasdk.ErrUnloaded, acquire, use)
+}
+
 // GetExisting returns a loaded handle without loading it.
 func (p *Pool) GetExisting(key string) (*malinasdk.Malina, bool) {
 	return p.engine.GetExisting(key)

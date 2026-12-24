@@ -46,30 +46,29 @@ func (a *app) messages(ctx context.Context, r *http.Request) web.Encoder {
 		return errs.New(errs.InvalidArgument, err)
 	}
 
-	krn, err := a.pool.Kronk.AquireModel(ctx, req.Model)
-	if err != nil {
-		return errs.FromSDK(err)
-	}
+	var resp model.ChatResponse
+	var committed bool
+	err := a.pool.Kronk.Use(ctx, req.Model, func(krn *kronk.Kronk) error {
+		a.log.Info(ctx, "messages", "model", req.Model)
 
-	a.log.Info(ctx, "messages", "model", req.Model)
-
-	d := toOpenAI(req)
-
-	if req.Stream {
-		committed, err := a.handleStreaming(ctx, krn, d)
-		if err != nil {
-			if committed {
-				return web.NewNoResponseError(errs.FromSDK(err))
-			}
-			return errs.FromSDK(err)
+		var err error
+		if req.Stream {
+			committed, err = a.handleStreaming(ctx, krn, toOpenAI(req))
+			return err
 		}
 
-		return web.NewNoResponse()
+		resp, err = krn.Chat(ctx, toOpenAI(req))
+		return err
+	})
+	if err != nil {
+		if committed {
+			return web.NewNoResponseError(errs.FromSDK(err))
+		}
+		return errs.FromSDK(err)
 	}
 
-	resp, err := krn.Chat(ctx, d)
-	if err != nil {
-		return errs.FromSDK(err)
+	if req.Stream {
+		return web.NewNoResponse()
 	}
 
 	// Retain the legacy alias alongside the standard Anthropic header.

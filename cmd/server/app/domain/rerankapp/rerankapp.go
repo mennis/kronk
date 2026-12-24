@@ -43,20 +43,17 @@ func (a *app) rerank(ctx context.Context, r *http.Request) web.Encoder {
 		return errs.Errorf(errs.InvalidArgument, "model name must be a string")
 	}
 
-	krn, err := a.pool.Kronk.AquireModel(ctx, modelID)
+	err := a.pool.Kronk.Use(ctx, modelID, func(krn *kronk.Kronk) error {
+		if !krn.ModelInfo().IsRerankModel {
+			return errs.Errorf(errs.InvalidArgument, "model doesn't support reranking")
+		}
+
+		a.log.Info(ctx, "rerank", "REQUEST-INPUT", req.String())
+
+		_, err := krn.RerankHTTP(ctx, a.log.Info, web.GetWriter(ctx), model.MapToModelD(req))
+		return err
+	})
 	if err != nil {
-		return errs.FromSDK(err)
-	}
-
-	if !krn.ModelInfo().IsRerankModel {
-		return errs.Errorf(errs.InvalidArgument, "model doesn't support reranking")
-	}
-
-	a.log.Info(ctx, "rerank", "REQUEST-INPUT", req.String())
-
-	d := model.MapToModelD(req)
-
-	if _, err := krn.RerankHTTP(ctx, a.log.Info, web.GetWriter(ctx), d); err != nil {
 		if errors.Is(err, kronk.ErrResponseCommitted) {
 			return web.NewNoResponseError(errs.FromSDK(err))
 		}

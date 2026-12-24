@@ -166,3 +166,12 @@ func TestAdmissionRejectsExpiredContext(t *testing.T) {
 		t.Errorf("after rejection: got %d active and %d permits, want none", got, held)
 	}
 }
+
+func TestAdmissionAfterUnload(t *testing.T) {
+	b := &Bucky{cfg: model.Config{AdmissionTimeout: time.Minute}, admissionCh: make(chan struct{}, 1)}
+	b.shutdownFlag = true
+
+	if _, err := b.acquireModel(t.Context()); !errors.Is(err, ErrUnloaded) {
+		t.Errorf("acquireModel: got %v, want ErrUnloaded", err)
+	}
+}

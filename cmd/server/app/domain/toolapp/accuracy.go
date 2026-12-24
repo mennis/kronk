@@ -13,6 +13,7 @@ import (
 
 	"github.com/ardanlabs/kronk/cmd/server/app/sdk/errs"
 	"github.com/ardanlabs/kronk/cmd/server/foundation/web"
+	"github.com/ardanlabs/kronk/sdk/kronk"
 	"github.com/ardanlabs/kronk/sdk/kronk/model"
 )
 
@@ -179,14 +180,6 @@ func (a *app) runAccuracy(ctx context.Context, r *http.Request) web.Encoder {
 	cfg.PtrContextWindow = &cw
 	cfg.PtrIncrementalCache = &imc
 
-	krn, err := a.pool.Kronk.AquireCustom(ctx, req.Model+"/custom/accuracy", cfg)
-	if err != nil {
-		return errs.FromSDK(err)
-	}
-
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-	defer cancel()
-
 	// Don't include the source in the prompt for the question itself; rely on
 	// the full file provided as context so this tests the model's recall.
 	userInput := fmt.Sprintf("Return the full body code for this %s named %s.", info.typ, req.Function)
@@ -201,7 +194,15 @@ func (a *app) runAccuracy(ctx context.Context, r *http.Request) web.Encoder {
 		"enable_thinking": false,
 	}
 
-	resp, err := krn.Chat(ctx, d)
+	var resp model.ChatResponse
+	err = a.pool.Kronk.UseCustom(ctx, req.Model+"/custom/accuracy", cfg, func(krn *kronk.Kronk) error {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
+
+		var err error
+		resp, err = krn.Chat(ctx, d)
+		return err
+	})
 	if err != nil {
 		return errs.FromSDK(err)
 	}

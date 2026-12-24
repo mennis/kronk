@@ -10,6 +10,7 @@ import (
 	"runtime"
 
 	"github.com/ardanlabs/bucky/pkg/audio"
+	"github.com/ardanlabs/kronk/sdk/bucky"
 	"github.com/ardanlabs/kronk/sdk/kronk"
 	"github.com/ardanlabs/kronk/sdk/kronk/gguf"
 	"github.com/ardanlabs/kronk/sdk/kronk/hf"
@@ -104,6 +105,10 @@ func newError(code ErrCode, err error, callerSkip int) *Error {
 
 // FromSDK translates an SDK error into its HTTP application error.
 func FromSDK(err error) *Error {
+	if appErr, ok := errors.AsType[*Error](err); ok {
+		return appErr
+	}
+
 	if count, ok := errors.AsType[gguf.LayerCountError](err); ok {
 		return newError(InvalidArgument, count, 2)
 	}
@@ -111,14 +116,14 @@ func FromSDK(err error) *Error {
 	code := Internal
 
 	switch {
-	case errors.Is(err, kronk.ErrModelUnavailable):
-		code = Unavailable
 	// Pool errors can wrap the deadline of an internal unload, so match them
 	// before the context errors.
 	case errors.Is(err, kronkpool.ErrServerBusy):
 		code = Unavailable
 	case errors.Is(err, kronkpool.ErrModelInUse):
 		code = FailedPrecondition
+	case errors.Is(err, kronk.ErrModelUnavailable), errors.Is(err, bucky.ErrUnloaded), errors.Is(err, malina.ErrUnloaded):
+		code = Unavailable
 	case errors.Is(err, kronk.ErrAdmissionTimeout):
 		code = ResourceExhausted
 	case errors.Is(err, malina.ErrAdmissionTimeout):
