@@ -150,3 +150,19 @@ func TestUnloadWaitKeepsAdmissionCancellable(t *testing.T) {
 		}
 	})
 }
+
+func TestAdmissionRejectsExpiredContext(t *testing.T) {
+	b := &Bucky{cfg: model.Config{AdmissionTimeout: time.Minute}, admissionCh: make(chan struct{}, 1)}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	// The permit is free, so an unchecked select admits about half of these.
+	for range 100 {
+		if _, err := b.acquireModel(ctx); !errors.Is(err, context.Canceled) {
+			t.Fatalf("acquireModel: got %v, want context.Canceled", err)
+		}
+	}
+	if got, held := b.activeStreams.Load(), len(b.admissionCh); got != 0 || held != 0 {
+		t.Errorf("after rejection: got %d active and %d permits, want none", got, held)
+	}
+}

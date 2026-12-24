@@ -26,6 +26,12 @@ func (b *Bucky) acquireModel(ctx context.Context) (*model.Model, error) {
 	case b.admissionCh <- struct{}{}:
 	}
 
+	// Both cases can be ready, and select picks either.
+	if admissionCtx.Err() != nil {
+		b.releaseModel()
+		return nil, admissionError(admissionCtx)
+	}
+
 	return b.model, nil
 }
 
